@@ -1,0 +1,24 @@
+# 构建产物（由 build/pack.py 生成）
+web/index.html
+android/app/src/main/assets/index.html
+
+# Android / Gradle
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+android/.idea/
+*.iml
+*.apk
+*.aab
+*.keystore
+*.jks
+
+# Python
+__pycache__/
+*.pyc
+
+# 系统
+.DS_Store
+Thumbs.db
+desktop.ini
