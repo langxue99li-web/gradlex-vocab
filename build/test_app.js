@@ -82,8 +82,7 @@ const sandbox = {
     SpeechSynthesisUtterance: null,
   },
   SpeechSynthesisUtterance: class { constructor(t) { this.text = t; } },
-  speechSynthesis: { cancel() {}, speak(u) { spoken.push(u.text); }, getVoices() { return [{ name: 'Google US English', lang: 'en-US' }]; } },
-  Audio: class { constructor(u) { this.src = u; spoken.push('ONLINE:' + u); } play() { return Promise.resolve(); } pause() {} },
+  speechSynthesis: { cancel() {}, speak(u) { spoken.push(u.text); }, getVoices() { return [{ name: 'Google US English', lang: 'en-US', localService: true }]; } },
   alert: m => alerts.push(m),
   setTimeout: (fn, ms) => { fn(); return 0; },     // 同步执行便于测试
   clearTimeout() {},
@@ -269,6 +268,28 @@ ok('全部词条可渲染释义', bad.length === 0, bad.length ? bad.slice(0, 5)
 
 console.log('\n=== 14. 持久化 ===');
 ok('已写入 localStorage', store.has('hongbaoshu.v2'));
+
+console.log('\n=== 15. 新练习与本机隐私 ===');
+App.quizMode = 'spell';
+App.quizScope = 'current';
+App.startQuiz();
+const spellingWord = App.quizList[0].w;
+const previousSeen = DBget().srs[spellingWord]?.seen || 0;
+els.get('qAnswer').value = spellingWord.toUpperCase();
+App.checkSpelling();
+App.checkSpelling();
+ok('拼写检查只计一次', App.quizScore.right === 1 && DBget().srs[spellingWord].seen === previousSeen + 1);
+App.quizMode = 'dictation';
+App.startQuiz();
+ok('听写不展示答案', els.get('qWord').textContent === '听写练习' && !els.get('qPhon').innerHTML);
+App.openDetail('abandon');
+els.get('toggleFavorite').onclick();
+App.quizScope = 'favorites';
+ok('收藏筛选', App.quizPool().length === 1 && App.quizPool()[0].w === 'abandon');
+spoken.length = 0;
+sandbox.speechSynthesis.getVoices = () => [{ name: 'Remote', lang: 'en-US', localService: false }];
+ok('拒绝远程语音', !sayFn('hello') && spoken.length === 0);
+ok('CSP 禁止脚本联网', html.includes("connect-src 'none'") && html.includes("script-src 'sha256-") && !html.includes('dict.youdao.com'));
 
 console.log('\n----------------------------');
 console.log('PASS ' + pass + ' / FAIL ' + fail);

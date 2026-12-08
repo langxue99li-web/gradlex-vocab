@@ -1,7 +1,6 @@
 package com.hongbaoshu.words
 
 import android.annotation.SuppressLint
-import android.os.Build
 import android.os.Bundle
 import android.speech.tts.TextToSpeech
 import android.webkit.JavascriptInterface
@@ -25,6 +24,7 @@ import java.util.Locale
  */
 class MainActivity : AppCompatActivity() {
 
+    private val appPage = "file:///android_asset/index.html"
     private lateinit var webView: WebView
     private var tts: TextToSpeech? = null
     private var ttsReady = false
@@ -43,6 +43,7 @@ class MainActivity : AppCompatActivity() {
         // 全部使用显式 setter：WebSettings 有些项没有 getter，属性写法会编译失败
         with(webView.settings) {
             setJavaScriptEnabled(true)              // 应用自身的脚本需要
+            setBlockNetworkLoads(true)
             setDomStorageEnabled(true)              // localStorage 保存学习进度
             setAllowFileAccess(false)               // 禁止 JS 读本地文件
             setAllowContentAccess(false)
@@ -62,10 +63,7 @@ class MainActivity : AppCompatActivity() {
             setDisplayZoomControls(false)
         }
 
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            // 明确禁止通过 WebView 调试协议读取页面内容
-            WebView.setWebContentsDebuggingEnabled(false)
-        }
+        WebView.setWebContentsDebuggingEnabled(false)
 
         webView.addJavascriptInterface(TtsBridge(), "AndroidTTS")
 
@@ -76,7 +74,7 @@ class MainActivity : AppCompatActivity() {
             ): Boolean {
                 // 拦截所有外部跳转，只允许应用自身页面
                 val url = request?.url?.toString() ?: return true
-                return !url.startsWith("file:///android_asset/")
+                return url != appPage
             }
 
             override fun shouldInterceptRequest(
@@ -85,14 +83,14 @@ class MainActivity : AppCompatActivity() {
             ): WebResourceResponse? {
                 val url = request?.url?.toString() ?: return null
                 // 只放行本地 assets；其余（http/https 等）一律阻断
-                if (!url.startsWith("file:///android_asset/")) {
+                if (url != appPage) {
                     return WebResourceResponse("text/plain", "utf-8", null)
                 }
                 return null
             }
         }
 
-        webView.loadUrl("file:///android_asset/index.html")
+        webView.loadUrl(appPage)
     }
 
     private fun initTts() {

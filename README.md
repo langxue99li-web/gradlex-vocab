@@ -1,6 +1,6 @@
 # 研词阶
 
-离线考研英语词卡，含学习、间隔复习、四选一测验和词库搜索。
+离线考研英语词卡，支持间隔复习、四选一、看释义拼写、听写、错词本和收藏。电脑版还可打印带答案的首字母词汇练习。学习数据留在本机，详情见 [隐私与安全](SECURITY.md)。
 
 ## 下载
 
@@ -13,7 +13,7 @@
 
 ## 词库与许可
 
-公开版收录 [ECDICT](https://github.com/skywind3000/ECDICT/tree/39cfb9672c0906b63569e0453c2e6abfb9ab182a) `ecdict.csv` 中全部 4,801 个带 `ky` 标签的词条。保留中文释义和原词库提供的音标，按词频分为 49 个单元。词库采用 MIT 许可，见 [ECDICT 许可](data/ECDICT-LICENSE.txt)。
+公开版收录 [ECDICT](https://github.com/skywind3000/ECDICT/tree/39cfb9672c0906b63569e0453c2e6abfb9ab182a) `ecdict.csv` 中全部 4,801 个带 `ky` 标签的词条。保留中文释义、可用的英文释义、音标与词形变化，按词频分为 49 个单元。词库采用 MIT 许可，见 [ECDICT 许可](data/ECDICT-LICENSE.txt)。
 
 ## 构建
 

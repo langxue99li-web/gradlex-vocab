@@ -154,9 +154,9 @@ ul.senses li:last-child{border-bottom:0}
 .qres{margin-left:auto;font-size:13px;color:var(--muted)}
 
 /* ---------- 词库 ---------- */
-input[type=search]{width:100%;padding:13px 14px;border-radius:12px;border:1.5px solid var(--line);
+input[type=search],input[type=text],select{width:100%;padding:13px 14px;border-radius:12px;border:1.5px solid var(--line);
   background:var(--card);color:var(--fg);font-size:15px;outline:none;min-height:48px}
-input[type=search]:focus{border-color:var(--brand)}
+input:focus,select:focus{border-color:var(--brand)}
 .units{display:grid;grid-template-columns:repeat(auto-fill,minmax(88px,1fr));gap:8px}
 .unit{background:var(--card);border:1px solid var(--line);border-radius:11px;
   padding:10px 4px;text-align:center;min-height:52px}
@@ -201,6 +201,14 @@ nav svg{width:21px;height:21px;fill:none;stroke:currentColor;stroke-width:1.9;st
 }
 @media(max-width:360px){ .modes{grid-template-columns:1fr} .actions{font-size:12px} }
 @media(min-width:700px){ .wc-head{min-height:220px} .modes{grid-template-columns:repeat(4,minmax(0,1fr))} }
+#worksheet{display:none}
+.exam-font .word,.exam-font .qword,.exam-font .dw,.exam-font en{font-family:"Times New Roman",serif}
+@media print{
+  body{background:#fff;color:#000}
+  header,main,nav{display:none}
+  #worksheet{display:block;font-family:"Times New Roman",serif}
+  #worksheet li{margin-bottom:12px;break-inside:avoid}
+}
 </style>
 </head>
 <body>
@@ -253,10 +261,9 @@ nav svg{width:21px;height:21px;fill:none;stroke:currentColor;stroke-width:1.9;st
       <div class="sub" style="margin-top:6px" id="planText">—</div>
       <div class="sub" style="margin-top:12px">读音方式</div>
       <div class="tags" style="margin-top:6px">
-        <button class="tag" id="ttsOffline">本机语音（推荐）</button>
-        <button class="tag" id="ttsOnline">在线真人音</button>
+        <button class="tag" id="ttsOffline">试听英语离线语音</button>
       </div>
-      <div class="sub" id="ttsNote" style="margin-top:6px"></div>
+      <label class="sub" style="display:block;margin-top:10px"><input type="checkbox" id="examFont"> 英文使用试卷字体</label>
     </div>
   </section>
 
@@ -308,9 +315,19 @@ nav svg{width:21px;height:21px;fill:none;stroke:currentColor;stroke-width:1.9;st
       <span class="cnt" id="qCount">0 / 0</span>
     </div>
     <div class="card">
+      <div class="modes" style="margin-bottom:14px">
+        <label>题型 <select id="qMode"><option value="choice">四选一</option><option value="spell">看释义拼写</option><option value="dictation">听写</option></select></label>
+        <label>范围 <select id="qScope"><option value="current">当前词库</option><option value="learned">已学词</option><option value="mistakes">错词</option><option value="favorites">收藏</option></select></label>
+      </div>
+      <button class="tag" id="qPrint">打印词汇练习</button>
       <div class="qword" id="qWord">—</div>
       <div class="qphr" id="qPhon"></div>
       <div class="sub" style="text-align:center" id="qHint">选择正确的释义</div>
+      <button class="tag hide" id="qReplay">重听</button>
+      <form class="hide" id="qSpell" style="margin-top:12px" autocomplete="off">
+        <input type="text" id="qAnswer" aria-label="英文拼写" placeholder="输入英文拼写" autocapitalize="none" spellcheck="false">
+        <button class="btn primary" id="qSubmit" type="submit" style="margin-top:8px">检查拼写</button>
+      </form>
       <div class="qopts" id="qOpts"></div>
       <div class="qfoot">
         <button class="btn g" id="btnQuizNext" style="padding:10px 16px">下一题</button>
@@ -321,6 +338,7 @@ nav svg{width:21px;height:21px;fill:none;stroke:currentColor;stroke-width:1.9;st
 
   <!-- 词库 -->
   <section id="view-browse" class="hide">
+      <div class="tags" style="margin-bottom:8px"><button class="tag" id="btnFavorites">收藏词</button><button class="tag" id="btnMistakes">错词本</button></div>
     <input type="search" id="searchBox" placeholder="搜索单词 / 中文释义…" autocomplete="off">
     <div id="searchResult" class="list hide" style="margin-top:10px"></div>
     <div id="browseBody" style="margin-top:10px"></div>
@@ -332,6 +350,7 @@ nav svg{width:21px;height:21px;fill:none;stroke:currentColor;stroke-width:1.9;st
   </section>
 </main>
 
+<section id="worksheet" aria-hidden="true"></section>
 <nav>
   <button id="navHome" data-tab="home">
     <svg viewBox="0 0 24 24"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V21h14V9.5"/></svg>首页</button>

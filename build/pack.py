@@ -6,11 +6,11 @@
     python build/pack.py --target web  --out web/index.html
     python build/pack.py --target apk  --out android/app/src/main/assets/index.html
 
-两个目标的差别只在 CSP：
-  * apk  ：不允许任何网络来源（应用本身也没有 INTERNET 权限）
-  * web  ：允许 media-src 指向在线词典音频，供"在线发音"模式使用
+两个目标均生成离线页面。APK 额外使用 Android 原生发音。
 """
 import argparse
+import base64
+import hashlib
 import json
 import os
 import sys
@@ -20,24 +20,17 @@ ROOT = os.path.dirname(HERE)
 
 CSP_COMMON = (
     "default-src 'none'; "
-    "script-src 'unsafe-inline'; "
     "style-src 'unsafe-inline'; "
     "img-src data:; "
     "font-src 'none'; "
     "connect-src 'none'; "
+    "media-src 'none'; "
     "form-action 'none'; "
     "base-uri 'none'; "
     "object-src 'none'; "
     "worker-src 'none'; "
     "manifest-src 'none'"
 )
-
-
-def csp_for(target: str) -> str:
-    if target == "web":
-        # 仅放行在线发音的音频源；脚本/样式/连接仍然全部锁死
-        return CSP_COMMON + "; media-src https://dict.youdao.com"
-    return CSP_COMMON + "; media-src 'none'"
 
 
 def main() -> int:
@@ -65,22 +58,19 @@ def main() -> int:
     payload = payload.replace("</", "<\\/")
     payload = payload.replace("\u2028", "\\u2028").replace("\u2029", "\\u2029")
 
-    out = shell.replace("__CSP__", csp_for(args.target))
+    data_script = "window.__WORDS__=" + payload + ";"
+    hashes = [base64.b64encode(hashlib.sha256(code.encode("utf-8")).digest()).decode("ascii")
+              for code in (data_script, appjs)]
+    script_policy = "script-src " + " ".join("'sha256-" + h + "'" for h in hashes)
+    out = shell.replace("__CSP__", CSP_COMMON + "; " + script_policy)
     license_path = os.path.join(os.path.dirname(args.data), "ECDICT-LICENSE.txt")
     if os.path.isfile(license_path):
         with open(license_path, encoding="utf-8") as notice:
             out = "<!DOCTYPE html>\n<!-- ECDICT: https://github.com/skywind3000/ECDICT\n" + notice.read() + "-->\n" + out.split("\n", 1)[1]
-    # 运行环境标记：APK 无联网权限，禁掉在线发音入口
-    out = out.replace(
-        "<script>/*__DATA__*/</script>",
-        "<script>window.__NO_NETWORK__=%s;</script>\n<script>/*__DATA__*/</script>"
-        % ("true" if args.target == "apk" else "false"),
-    )
-    out = out.replace("/*__DATA__*/", "window.__WORDS__=" + payload + ";")
-    out = out.replace("/*__APP__*/", appjs)
+    out = out.replace("/*__DATA__*/", data_script).replace("/*__APP__*/", appjs)
 
     os.makedirs(os.path.dirname(os.path.abspath(args.out)), exist_ok=True)
-    with open(args.out, "w", encoding="utf-8") as f:
+    with open(args.out, "w", encoding="utf-8", newline="\n") as f:
         f.write(out)
 
     size = os.path.getsize(args.out)

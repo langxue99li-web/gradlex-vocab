@@ -44,7 +44,7 @@ function clampInt(v, lo, hi, dflt) {
   return Math.min(hi, Math.max(lo, v));
 }
 var DB = (function () {
-  var base = { srs: {}, limit: 30, lib: 'all', daily: { date: '', n: 0 }, streak: { last: '', days: 0 }, tts: 'offline' };
+  var base = { srs: {}, limit: 30, lib: 'all', daily: { date: '', n: 0 }, streak: { last: '', days: 0 }, favorites: [], examFont: false };
   try {
     var raw = localStorage.getItem(KEY);
     if (raw) {
@@ -55,7 +55,8 @@ var DB = (function () {
         base.lib = (typeof o.lib === 'string' && o.lib) ? o.lib : 'all';
         base.daily = (o.daily && typeof o.daily === 'object') ? o.daily : base.daily;
         base.streak = (o.streak && typeof o.streak === 'object') ? o.streak : base.streak;
-        base.tts = (o.tts === 'online') ? 'online' : 'offline';
+        if (Array.isArray(o.favorites)) base.favorites = o.favorites.filter(function (word) { return BY_KEY.has(word); });
+        base.examFont = o.examFont === true;
       }
     }
   } catch (e) { /* 存储损坏时用默认值，保证可用 */ }
@@ -95,9 +96,11 @@ function todayStr() { return dayStr(new Date()); }
 var TTS = {
   pickVoice: function () {
     if (!window.speechSynthesis) return null;
-    var vs = window.speechSynthesis.getVoices() || [];
+    var vs = (window.speechSynthesis.getVoices() || []).filter(function (voice) {
+      return voice.localService === true && /^en(?:-|$)/i.test(voice.lang);
+    });
     if (!vs.length) return null;
-    var pref = ['Google US English', 'Microsoft Aria', 'Microsoft Zira', 'Samantha', 'Google UK English Female', 'Microsoft Mark'];
+    var pref = ['Microsoft Zira', 'Microsoft David', 'Samantha', 'Google US English', 'Google UK English Female'];
     for (var i = 0; i < pref.length; i++)
       for (var j = 0; j < vs.length; j++)
         if (vs[j].name && vs[j].name.indexOf(pref[i]) >= 0) return vs[j];
@@ -108,11 +111,12 @@ var TTS = {
   speak: function (text) {
     if (!window.speechSynthesis || !safeWord(text)) return false;
     try {
+      var v = this.pickVoice();
+      if (!v) return false;
       window.speechSynthesis.cancel();
       var u = new SpeechSynthesisUtterance(text);
-      var v = this.pickVoice();
-      if (v) u.voice = v;
-      u.lang = (v && v.lang) ? v.lang : 'en-US';
+      u.voice = v;
+      u.lang = v.lang;
       u.rate = 0.88;
       u.volume = 1;
       window.speechSynthesis.speak(u);
@@ -129,26 +133,9 @@ function androidSpeak(text) {
   } catch (e) {}
   return false;
 }
-var audioEl = null;
-function playOnline(word) {
-  if (!safeWord(word)) return false;
-  try {
-    if (audioEl) { try { audioEl.pause(); } catch (e) {} audioEl = null; }
-    audioEl = new Audio('https://dict.youdao.com/dictvoice?audio=' + encodeURIComponent(word) + '&type=1');
-    audioEl.preload = 'auto';
-    var p = audioEl.play();
-    if (p && p.catch) p.catch(function () {});
-    return true;
-  } catch (e) { return false; }
-}
-/* 统一入口：保证"点了就有声" */
 function say(word) {
-  if (!safeWord(word)) return;
-  if (DB.tts === 'online' && playOnline(word)) return;
-  if (androidSpeak(word)) return;
-  if (TTS.speak(word)) return;
+  return safeWord(word) && (androidSpeak(word) || TTS.speak(word));
 }
-
 
 /* ---------------- 词库分桶 ---------------- */
 var LIBS = {};
@@ -167,15 +154,12 @@ var App = {
   queue: [], qi: 0,
   session: { mode: 'new', total: 0, done: 0 },
   card: null,
-  quizList: [], quizIdx: 0, quizScore: { right: 0, wrong: 0 },
+  quizMode: 'choice', quizScope: 'current', quizList: [], quizIdx: 0, quizScore: { right: 0, wrong: 0 },
   browseBuilt: false,
 
   boot: function () {
     if (App.booted) return;
     App.booted = true;
-
-    // APK 无联网权限：强制本机语音，避免任何网络尝试
-    if (window.__NO_NETWORK__) DB.tts = 'offline';
 
     try {
       $('totalWords').textContent = String(WORDS.length);
@@ -204,15 +188,31 @@ var App = {
       $('btnReplay').onclick = function () { if (App.card) say(App.card.w.w); };
       $('btnSkip').onclick = function () { App.nextCard(); };
       $('btnNext').onclick = function () { App.nextCard(); };
-      $('btnQuizNext').onclick = function () { App.quizIdx++; App.renderQuiz(); };
+      $('btnQuizNext').onclick = function () {
+        if (App.quizIdx >= App.quizList.length) App.startQuiz();
+        else { App.quizIdx++; App.renderQuiz(); }
+      };
+      $('qMode').onchange = function () { App.quizMode = this.value; App.startQuiz(); };
+      $('qScope').onchange = function () { App.quizScope = this.value; App.startQuiz(); };
+      $('qSpell').onsubmit = function (event) { event.preventDefault(); App.checkSpelling(); };
+      $('qReplay').onclick = function () {
+        var w = App.quizList[App.quizIdx];
+        if (w && !say(w.w)) App.toast('请先在系统中安装英语离线语音');
+      };
+      show('qPrint', !window.AndroidTTS);
+      $('qPrint').onclick = App.printWorksheet;
+      $('btnFavorites').onclick = function () { App.openWordList('收藏', DB.favorites.map(function (w) { return BY_KEY.get(w); })); };
+      $('btnMistakes').onclick = function () { App.openWordList('错词', App.mistakeWords(WORDS)); };
 
       $('ttsOffline').onclick = function () {
-        DB.tts = 'offline'; saveDB(); App.renderTtsMode();
-        say(App.card ? App.card.w.w : 'hello');
+        if (!say(App.card ? App.card.w.w : 'hello')) App.toast('请先在系统中安装英语离线语音');
       };
-      $('ttsOnline').onclick = function () {
-        DB.tts = 'online'; saveDB(); App.renderTtsMode();
-        say(App.card ? App.card.w.w : 'hello');
+      $('examFont').checked = DB.examFont;
+      if (DB.examFont) document.body.classList.add('exam-font');
+      $('examFont').onchange = function () {
+        DB.examFont = this.checked;
+        document.body.classList[DB.examFont ? 'add' : 'remove']('exam-font');
+        saveDB();
       };
 
       $('searchBox').oninput = function () { App.search(this.value); };
@@ -227,25 +227,6 @@ var App = {
     } catch (e) {
       if (window.console) console.error('boot error', e);
     }
-  },
-
-  renderTtsMode: function () {
-    var off = $('ttsOffline'), on = $('ttsOnline');
-
-    // APK 版本没有联网权限，在线发音不可用，直接隐藏该选项
-    if (window.__NO_NETWORK__) {
-      on.classList.add('hide');
-      DB.tts = 'offline';
-      off.style.borderColor = 'var(--brand)';
-      $('ttsNote').textContent = '本应用不申请联网权限，学习记录与词库全部留在本机。';
-      return;
-    }
-
-    off.style.borderColor = DB.tts === 'offline' ? 'var(--brand)' : 'var(--line)';
-    on.style.borderColor = DB.tts === 'online' ? 'var(--brand)' : 'var(--line)';
-    $('ttsNote').textContent = DB.tts === 'online'
-      ? '在线模式会请求网络音频，单词会发送到词典服务商。'
-      : '本机语音，不产生任何网络请求。';
   },
 
   touchStreak: function () {
@@ -268,7 +249,7 @@ var App = {
       if (tabs[j].getAttribute('data-tab') === view) tabs[j].classList.add('on');
       else tabs[j].classList.remove('on');
     }
-    if (view === 'home') { App.renderHome(); App.renderTtsMode(); }
+    if (view === 'home') App.renderHome();
     if (view === 'browse') App.renderBrowse();
     if (view === 'quiz' && !App.quizList.length) App.startQuiz();
     window.scrollTo(0, 0);
@@ -599,8 +580,46 @@ var App = {
   },
 
   /* ---------- 测验 ---------- */
+  mistakeWords: function (words) {
+    return words.filter(function (w) { return DB.srs[w.w] && DB.srs[w.w].wrong > 0; })
+      .sort(function (a, b) { return DB.srs[b.w].wrong - DB.srs[a.w].wrong; });
+  },
+
+  quizPool: function () {
+    if (App.quizScope === 'mistakes') return App.mistakeWords(WORDS);
+    if (App.quizScope === 'favorites') return DB.favorites.map(function (word) { return BY_KEY.get(word); });
+    if (App.quizScope === 'learned') return App.pool().filter(isLearned);
+    return App.pool();
+  },
+
+  printWorksheet: function () {
+    var words = App.quizPool().slice(0, 30);
+    if (!words.length) { App.toast('当前范围没有词条'); return; }
+    var questions = words.map(function (w) {
+      return '<li>' + esc(shortMean(w)) + '　' + esc(w.w.charAt(0)) + '________</li>';
+    }).join('');
+    var answers = words.map(function (w) { return '<li>' + esc(w.w) + '</li>'; }).join('');
+    $('worksheet').innerHTML = '<h1>研词阶 · 首字母词汇练习</h1><ol>' + questions +
+      '</ol><h2>参考答案</h2><ol>' + answers + '</ol>';
+    window.print();
+  },
+
+  checkSpelling: function () {
+    var w = App.quizList[App.quizIdx];
+    if (!w || $('qAnswer').disabled) return;
+    var answer = $('qAnswer').value.trim().toLowerCase().replace(/\s+/g, ' ');
+    if (!answer) return;
+    var correct = answer === w.w.toLowerCase();
+    $('qAnswer').disabled = true;
+    $('qSubmit').disabled = true;
+    $('qRes').textContent = correct ? '✓ 正确' : '✗ 正确拼写：' + w.w;
+    $('qRes').style.color = correct ? 'var(--ok)' : 'var(--brand)';
+    if (correct) App.quizScore.right++; else App.quizScore.wrong++;
+    schedule(w.w, correct ? 2 : 0);
+  },
+
   startQuiz: function () {
-    var p = App.pool().slice();
+    var p = App.quizPool().slice();
     for (var i = p.length - 1; i > 0; i--) {
       var j = Math.floor(Math.random() * (i + 1));
       var t = p[i]; p[i] = p[j]; p[j] = t;
@@ -613,8 +632,13 @@ var App = {
 
   renderQuiz: function () {
     var w = App.quizList[App.quizIdx];
+    var typing = App.quizMode === 'spell' || App.quizMode === 'dictation';
+    show('qSpell', Boolean(w && typing));
+    show('qReplay', Boolean(w && App.quizMode === 'dictation'));
+    $('btnQuizNext').textContent = w ? '下一题' : '重新开始';
     if (!w) {
-      $('qWord').textContent = '测验完成';
+      $('qWord').textContent = App.quizList.length ? '测验完成' : '当前范围暂无词条';
+      $('qHint').textContent = '';
       $('qPhon').innerHTML = '';
       $('qOpts').innerHTML = '';
       $('qRes').textContent = '正确 ' + App.quizScore.right + ' ／ 错误 ' + App.quizScore.wrong;
@@ -624,11 +648,19 @@ var App = {
     }
     $('qUnit').textContent = w.sec + ' U' + w.unit;
     $('qCount').textContent = (App.quizIdx + 1) + ' / ' + App.quizList.length;
-    $('qWord').textContent = w.w;
-    $('qPhon').innerHTML = App.phonHTML(w);
+    $('qWord').textContent = typing ? (App.quizMode === 'spell' ? shortMean(w) : '听写练习') : w.w;
+    $('qPhon').innerHTML = typing ? '' : App.phonHTML(w);
+    $('qHint').textContent = typing ? '输入英文拼写' : '选择正确的释义';
     $('qRes').textContent = '';
     $('qOpts').setAttribute('data-done', '0');
-    setTimeout(function () { say(w.w); }, 60);
+    if (App.quizMode !== 'spell') say(w.w);
+    if (typing) {
+      $('qOpts').innerHTML = '';
+      $('qAnswer').value = '';
+      $('qAnswer').disabled = false;
+      $('qSubmit').disabled = false;
+      return;
+    }
 
     var right = shortMean(w) || '（暂无释义）';
     var opts = [right], guard = 0;
@@ -708,9 +740,15 @@ var App = {
   },
 
   openUnit: function (key) {
-    var arr = LIBS[key] || [], h = '';
+    App.openWordList(key, LIBS[key] || []);
+  },
+
+  openWordList: function (key, arr) {
+    App.browseBuilt = false;
+    var h = '';
     h += '<div class="card"><button class="back" id="backFromUnit">‹ 返回词库</button>';
     h += '<h2>' + esc(key) + ' <span class="sub">' + arr.length + ' 词</span></h2><div class="list">';
+    if (!arr.length) h += '<p class="sub">暂无词条</p>';
     for (var i = 0; i < arr.length; i++) {
       var w = arr[i];
       var st = isLearned(w) ? (isMastered(w) ? '✔' : (isDue(w) ? '⟳' : '')) : '';
@@ -774,6 +812,7 @@ var App = {
     if (!w) return;
     var h = '<button class="back" id="backFromDetail">‹ 返回</button>' +
             '<div class="dw">' + esc(w.w) + '</div>' +
+            '<button class="tag" id="toggleFavorite" aria-pressed="' + (DB.favorites.indexOf(w.w) >= 0) + '">' + (DB.favorites.indexOf(w.w) >= 0 ? '取消收藏' : '收藏单词') + '</button>' +
             '<div class="dmeta">' + esc(w.sec) + ' · Unit ' + w.unit + (w.page ? ' · 第 ' + w.page + ' 页' : '') + '</div>' +
             '<div class="phonrow" style="justify-content:flex-start;margin-top:10px">' + App.phonHTML(w) + '</div>';
 
@@ -786,6 +825,11 @@ var App = {
     } else h += '暂无';
     h += '</div></div>';
 
+    if (w.en && w.en.length) {
+      h += '<div class="field"><div class="k">英文释义</div><ul class="v">' + w.en.map(function (sense) {
+        return '<li>' + esc(sense) + '</li>';
+      }).join('') + '</ul></div>';
+    }
     if (w.mne) h += '<div class="field"><div class="k">助记</div><div class="v">' + esc(w.mne) + '</div></div>';
     if (w.sent && w.sent.length) {
       h += '<div class="field"><div class="k">例句</div><div class="v">';
@@ -827,6 +871,13 @@ var App = {
     }
     $('detailBody').innerHTML = h;
     $('backFromDetail').onclick = function () { App.go('browse'); };
+    $('toggleFavorite').onclick = function () {
+      var i = DB.favorites.indexOf(w.w);
+      if (i < 0) DB.favorites.push(w.w); else DB.favorites.splice(i, 1);
+      this.textContent = i < 0 ? '取消收藏' : '收藏单词';
+      this.setAttribute('aria-pressed', String(i < 0));
+      saveDB();
+    };
     App.go('detail');
     say(w.w);
   },
