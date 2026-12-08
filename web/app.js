@@ -1,6 +1,6 @@
 'use strict';
 /* =======================================================================
-   红宝书 · 背单词
+   研词阶 · 背单词
    -----------------------------------------------------------------------
    安全设计（对应"避免信息泄露"）：
    1) 所有数据文本一律先 esc() 转义再拼 HTML；配合 CSP，词条内即使含有
@@ -147,8 +147,8 @@ function say(word) {
   if (DB.tts === 'online' && playOnline(word)) return;
   if (androidSpeak(word)) return;
   if (TTS.speak(word)) return;
-  playOnline(word);
 }
+
 
 /* ---------------- 词库分桶 ---------------- */
 var LIBS = {};
@@ -351,6 +351,7 @@ var App = {
     $('sBody').style.cursor = '';
 
     show('sAsk', true);
+    show('btnHint', Boolean(w.sent && w.sent.length));
     show('sActions', false);
     show('rollBox', false);
     show('rollHint', false);
@@ -367,6 +368,7 @@ var App = {
 
   phonHTML: function (w) {
     var h = '';
+    if (w.ipa) h += '<button class="phon" data-say="' + esc(w.w) + '">/' + esc(w.ipa) + '/' + SPK + '</button>';
     if (w.uk) h += '<button class="phon" data-say="' + esc(w.w) + '" data-acc="1"><span class="flag">英</span>/' + esc(w.uk) + '/' + SPK + '</button>';
     if (w.us) h += '<button class="phon" data-say="' + esc(w.w) + '" data-acc="2"><span class="flag">美</span>/' + esc(w.us) + '/' + SPK + '</button>';
     return h;
@@ -440,8 +442,8 @@ var App = {
 
     // 内容不足一屏时无法靠滚动计数，改为点击卡片记一次（400ms 后才开启，避免与展开点击叠加）
     setTimeout(function () {
-      var doc = document.documentElement;
-      c.scrollable = (doc.scrollHeight - window.innerHeight) > 40;
+      if (App.card !== c) return;
+      c.scrollable = $('sBody').getBoundingClientRect().bottom > window.innerHeight - 70;
       if (!c.scrollable) {
         $('sBody').style.cursor = 'pointer';
         $('rollHint').textContent = '内容已全部展示，点击释义区域记一次';
@@ -513,10 +515,9 @@ var App = {
       var rect = body.getBoundingClientRect();
       var y = window.pageYOffset || document.documentElement.scrollTop || 0;
 
-      // 必须先真的往下划过（y > 40），否则页面在顶部也算"到底"会误计
-      if (y > 40) c.movedDown = true;
+      if (y > 4) c.movedDown = true;
 
-      if (c.phase === 'top' && c.movedDown && rect.bottom <= vh + 4) c.phase = 'bottom';
+      if (c.phase === 'top' && c.movedDown && rect.bottom <= vh - 63) c.phase = 'bottom';
       if (c.phase === 'bottom' && y <= 4) {
         c.phase = 'top';
         App.addRoll();
@@ -677,11 +678,11 @@ var App = {
       if (order[sa] !== order[sb]) return (order[sa] || 0) - (order[sb] || 0);
       return parseInt(a.split(' ')[2], 10) - parseInt(b.split(' ')[2], 10);
     });
-    var secs = ['必考词', '基础词', '超纲词'], h = '';
+    var secs = [...new Set(keys.map(function (key) { return key.split(' Unit ')[0]; }))], h = '';
     for (var i = 0; i < secs.length; i++) {
       var sec = secs[i];
       var sub = [];
-      for (var q = 0; q < keys.length; q++) if (keys[q].indexOf(sec) === 0) sub.push(keys[q]);
+      for (var q = 0; q < keys.length; q++) if (keys[q].indexOf(sec + ' Unit ') === 0) sub.push(keys[q]);
       if (!sub.length) continue;
       var total = 0, learned = 0, u = '';
       for (var j = 0; j < sub.length; j++) {
@@ -773,7 +774,7 @@ var App = {
     if (!w) return;
     var h = '<button class="back" id="backFromDetail">‹ 返回</button>' +
             '<div class="dw">' + esc(w.w) + '</div>' +
-            '<div class="dmeta">' + esc(w.sec) + ' · Unit ' + w.unit + ' · 第 ' + w.page + ' 页</div>' +
+            '<div class="dmeta">' + esc(w.sec) + ' · Unit ' + w.unit + (w.page ? ' · 第 ' + w.page + ' 页' : '') + '</div>' +
             '<div class="phonrow" style="justify-content:flex-start;margin-top:10px">' + App.phonHTML(w) + '</div>';
 
     h += '<div class="field"><div class="k">释义</div><div class="v">';
@@ -841,7 +842,9 @@ var App = {
   },
 
   onKey: function (e) {
-    if (App.view !== 'study' || !App.card) return;
+    if (App.view !== 'study' || !App.card || e.altKey || e.ctrlKey || e.metaKey || e.repeat) return;
+    if (e.key === '3') { e.preventDefault(); say(App.card.w.w); return; }
+    if (e.target && /^(INPUT|TEXTAREA|SELECT|BUTTON)$/.test(e.target.tagName) && /^( |Enter)$/.test(e.key)) return;
     var c = App.card;
     if (!c.answered) {
       if (e.key === '1') { e.preventDefault(); App.answerKnow(false); }
@@ -849,7 +852,6 @@ var App = {
       return;
     }
     if (e.key === '1') App.nextCard();
-    if (e.key === '3') { if (App.card) say(App.card.w.w); }
   }
 };
 

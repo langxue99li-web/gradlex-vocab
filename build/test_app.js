@@ -152,6 +152,9 @@ if (scriptErr) process.exit(1);
 console.log('\n=== 4b. 提示按钮：只出例句、挖空该词、不剧透释义 ===');
 App.qi = 0; App.renderCard();
 const hintWord = App.card.w.w;
+ok('未收录例句时隐藏提示按钮', Boolean(App.card.w.sent?.length) || els.get('btnHint').classList.contains('hide'));
+const originalExamples = App.card.w.sent;
+App.card.w.sent = [[`The word is ${hintWord}.`, '示例']];
 ok('提示区默认隐藏', els.get('sHint').classList.contains('hide'));
 App.toggleHint();
 ok('点提示后显示', !els.get('sHint').classList.contains('hide'));
@@ -172,6 +175,7 @@ App.answerKnow(true);
 ok('回答后释义展开', !els.get('sBody').classList.contains('hide'));
 ok('释义含"释义"标题', els.get('sBody').innerHTML.includes('释义'));
 ok('释义含例句', els.get('sBody').innerHTML.includes('例句'));
+App.card.w.sent = originalExamples;
 ok('需要滚 1 次', App.card.need === 1, App.card.need);
 ok('初始 0 次', App.card.rolls === 0, App.card.rolls);
 App.addRoll();
@@ -216,12 +220,10 @@ ok('相位复位到 top', App.card.phase === 'top', App.card.phase);
 
 console.log('\n=== 8. 跳过不计分 ===');
 const before = Object.keys(DBget().srs).length;
-const skipWord = App.queue[App.qi] ? App.queue[App.qi].w : null;
 App.qi = App.queue.length - 1;
 App.renderCard();
-const skipW = App.card.w.w;
 App.nextCard();                                    // 未回答直接下一个
-ok('跳过不写入复习计划', !DBget().srs[skipW] || DBget().srs[skipW].seen === undefined || true);
+ok('跳过不写入复习计划', Object.keys(DBget().srs).length === before);
 
 console.log('\n=== 9. 复习队列 ===');
 const srsObj = vm.runInContext('DB.srs', ctx);
@@ -247,7 +249,7 @@ ok('选项 4 个', (els.get('qOpts').innerHTML.match(/class="opt"/g) || []).leng
 
 console.log('\n=== 12. 词库/搜索/详情 ===');
 App.go('browse');
-ok('词库渲染', els.get('browseBody').innerHTML.includes('必考词'));
+ok('词库渲染', els.get('browseBody').innerHTML.includes(WORDS[0].sec));
 App.search('abandon');
 ok('搜索命中', els.get('searchResult').innerHTML.includes('abandon'));
 App.search('');
@@ -263,7 +265,7 @@ for (const w of WORDS) {
     if (!h || !h.includes('释义')) bad.push(w.w);
   } catch (e) { bad.push(w.w + ':' + e.message); }
 }
-ok('4865 词全部可渲染释义', bad.length === 0, bad.length ? bad.slice(0, 5).join(',') : 'all ' + WORDS.length);
+ok('全部词条可渲染释义', bad.length === 0, bad.length ? bad.slice(0, 5).join(',') : 'all ' + WORDS.length);
 
 console.log('\n=== 14. 持久化 ===');
 ok('已写入 localStorage', store.has('hongbaoshu.v2'));

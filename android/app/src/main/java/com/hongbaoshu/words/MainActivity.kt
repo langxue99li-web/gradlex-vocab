@@ -28,6 +28,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var webView: WebView
     private var tts: TextToSpeech? = null
     private var ttsReady = false
+    private var pendingWord: String? = null
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -97,12 +98,16 @@ class MainActivity : AppCompatActivity() {
     private fun initTts() {
         tts = TextToSpeech(this) { status ->
             if (status == TextToSpeech.SUCCESS) {
-                val r = tts?.setLanguage(Locale.US)
-                ttsReady = r != TextToSpeech.LANG_MISSING_DATA && r != TextToSpeech.LANG_NOT_SUPPORTED
+                val engine = tts ?: return@TextToSpeech
+                val voice = engine.voices.orEmpty().filter {
+                    it.locale.language == "en" && !it.isNetworkConnectionRequired
+                }.minByOrNull { if (it.locale == Locale.US) 0 else 1 }
+                ttsReady = voice != null && engine.setVoice(voice) == TextToSpeech.SUCCESS
                 if (ttsReady) {
-                    tts?.setSpeechRate(0.88f)
-                    tts?.setPitch(1.0f)
+                    engine.setSpeechRate(0.88f)
+                    pendingWord?.let(::speakWord)
                 }
+                pendingWord = null
             }
         }
     }
@@ -115,14 +120,18 @@ class MainActivity : AppCompatActivity() {
             // 入参校验：长度上限 + 字符白名单，防止被当成任意指令
             if (w.isEmpty() || w.length > 40) return
             if (!w.matches(Regex("^[A-Za-z][A-Za-z' -]*$"))) return
-            if (!ttsReady) return
             runOnUiThread {
-                tts?.speak(w, TextToSpeech.QUEUE_FLUSH, null, "hb-$w")
+                if (ttsReady) speakWord(w) else pendingWord = w
             }
         }
     }
 
+    private fun speakWord(word: String) {
+        tts?.speak(word, TextToSpeech.QUEUE_FLUSH, null, word)
+    }
+
     override fun onPause() {
+        pendingWord = null
         super.onPause()
         webView.onPause()
         tts?.stop()

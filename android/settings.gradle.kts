@@ -13,5 +13,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "HongbaoshuWords"
+rootProject.name = "GradLex"
 include(":app")

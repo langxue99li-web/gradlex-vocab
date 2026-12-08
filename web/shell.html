@@ -2,11 +2,11 @@
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,maximum-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="referrer" content="no-referrer">
 <meta name="color-scheme" content="light dark">
 <meta http-equiv="Content-Security-Policy" content="__CSP__">
-<title>红宝书 · 背单词</title>
+<title>研词阶 · 背单词</title>
 <style>
 :root{
   --bg:#f5f6f8; --card:#fff; --fg:#14181f; --muted:#697586; --line:#e4e8ee;
@@ -37,7 +37,7 @@ header{position:sticky;top:0;z-index:20;background:var(--bg);
 .logo b{color:var(--brand)}
 .hstat{margin-left:auto;display:flex;gap:12px;font-size:12px;color:var(--muted);white-space:nowrap}
 .hstat b{color:var(--fg);font-weight:700}
-main{max-width:780px;margin:0 auto;padding:14px 14px 90px}
+main{max-width:880px;margin:0 auto;padding:14px 14px calc(90px + env(safe-area-inset-bottom))}
 
 /* ---------- 通用 ---------- */
 .card{background:var(--card);border-radius:var(--r);box-shadow:var(--sh);padding:16px}
@@ -121,7 +121,7 @@ ul.senses li:last-child{border-bottom:0}
   background:rgba(201,138,18,.1);color:var(--warn)}
 
 /* 滚动计数 */
-.rollbox{position:sticky;bottom:0;z-index:15;margin-top:16px;padding:12px 14px;
+.rollbox{position:sticky;bottom:calc(63px + env(safe-area-inset-bottom));z-index:15;margin-top:16px;padding:12px 14px;
   border-radius:14px;background:var(--card);box-shadow:0 -2px 16px rgba(16,24,40,.1);
   display:flex;align-items:center;gap:10px}
 .rolldots{display:flex;gap:6px}
@@ -183,20 +183,21 @@ input[type=search]:focus{border-color:var(--brand)}
 /* ---------- 底栏 ---------- */
 nav{position:fixed;left:0;right:0;bottom:0;z-index:30;background:var(--card);
   border-top:1px solid var(--line);display:flex;
-  padding:5px 2px calc(5px + env(safe-area-inset-bottom))}
+  padding:5px 2px calc(5px + env(safe-area-inset-bottom));justify-content:center}
+nav button{max-width:200px}
 nav button{flex:1;display:flex;flex-direction:column;align-items:center;gap:2px;
   padding:7px 2px;color:var(--muted);font-size:10px;min-height:52px;justify-content:center}
 nav button.on{color:var(--brand);font-weight:700}
 nav svg{width:21px;height:21px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
 
 @media(max-width:360px){ .modes{grid-template-columns:1fr} .actions{font-size:12px} }
-@media(min-width:700px){ .wc-head{min-height:220px} }
+@media(min-width:700px){ .wc-head{min-height:220px} .modes{grid-template-columns:repeat(4,minmax(0,1fr))} }
 </style>
 </head>
 <body>
 <header>
   <div class="hbar">
-    <div class="logo"><b>红宝书</b> 背单词</div>
+    <div class="logo"><b>研词阶</b> 背单词</div>
     <div class="hstat">
       <span>今日 <b id="hToday">0</b></span>
       <span>待复习 <b id="hDue">0</b></span>
@@ -209,7 +210,7 @@ nav svg{width:21px;height:21px;fill:none;stroke:currentColor;stroke-width:1.9;st
   <section id="view-home">
     <div class="hero">
       <h1>考研英语词汇</h1>
-      <p>必考词 + 基础词 + 超纲词 ｜ 共 <span id="totalWords">0</span> 词</p>
+      <p>共 <span id="totalWords">0</span> 词</p>
       <div class="gh">
         <div>已学 <b id="statLearned">0</b></div>
         <div>已掌握 <b id="statMastered">0</b></div>

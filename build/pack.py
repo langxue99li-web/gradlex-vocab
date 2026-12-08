@@ -13,7 +13,6 @@
 import argparse
 import json
 import os
-import re
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -27,7 +26,6 @@ CSP_COMMON = (
     "font-src 'none'; "
     "connect-src 'none'; "
     "form-action 'none'; "
-    "frame-ancestors 'none'; "
     "base-uri 'none'; "
     "object-src 'none'; "
     "worker-src 'none'; "
@@ -56,8 +54,10 @@ def main() -> int:
     # 先校验 JSON 合法，避免把坏数据打进包里
     parsed = json.loads(raw)
     words = parsed.get("words") or []
-    if not words:
-        print("ERROR: data has no words", file=sys.stderr)
+    if not words or len({w.get("w") for w in words}) != len(words) or any(
+        not w.get("w") or not any(sense[1].strip() for sense in w.get("pos", [])) for w in words
+    ):
+        print("ERROR: expected unique headwords with non-empty definitions", file=sys.stderr)
         return 1
 
     # </script> 出现在内联 JSON 里会提前闭合脚本块 —— 必须转义
@@ -66,6 +66,10 @@ def main() -> int:
     payload = payload.replace("\u2028", "\\u2028").replace("\u2029", "\\u2029")
 
     out = shell.replace("__CSP__", csp_for(args.target))
+    license_path = os.path.join(os.path.dirname(args.data), "ECDICT-LICENSE.txt")
+    if os.path.isfile(license_path):
+        with open(license_path, encoding="utf-8") as notice:
+            out = "<!DOCTYPE html>\n<!-- ECDICT: https://github.com/skywind3000/ECDICT\n" + notice.read() + "-->\n" + out.split("\n", 1)[1]
     # 运行环境标记：APK 无联网权限，禁掉在线发音入口
     out = out.replace(
         "<script>/*__DATA__*/</script>",

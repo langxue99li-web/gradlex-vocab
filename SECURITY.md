@@ -37,7 +37,7 @@ Android 的权限模型在系统层面生效：没有这个权限，应用进程
 | 无内联事件 | `app.js` | 不使用 `onclick="..."` 拼接，改用 `addEventListener` / 属性委托 |
 | 无 `eval` / `new Function` | `app.js` | 不执行动态代码 |
 | 正则防注入 | `highlight()` / `maskWord()` | 单词拼进正则前先转义元字符，避免正则注入 |
-| 收紧 CSP | `build/pack.py` | `default-src 'none'`、`connect-src 'none'`、`object-src 'none'`、`frame-ancestors 'none'`、`base-uri 'none'`；APK 版把 `media-src` 也设为 `none` |
+| 收紧 CSP | `build/pack.py` | `default-src 'none'`、`connect-src 'none'`、`object-src 'none'`、`base-uri 'none'`；APK 版把 `media-src` 也设为 `none` |
 | JSON 安全内联 | `build/pack.py` | 内联数据里 `</` 被转成 `<\/`，`U+2028/2029` 转义，防止提前闭合 `<script>` |
 | 本地存储校验 | `app.js` 的 `loadDB()` | 读 `localStorage` 时逐字段校验类型与范围，损坏数据回落默认值 |
 | 不加载远程资源 | `shell.html` + CSP | 没有外部 script / css / font / 图片 |
@@ -51,7 +51,7 @@ Android 的权限模型在系统层面生效：没有这个权限，应用进程
 
 **1. CI 自动断言**（每次构建都会跑）
 
-`.github/workflows/build-apk.yml` 里：
+`build/ci.sh` 里：
 
 ```bash
 aapt2 dump permissions "$APK" | grep -qi "android.permission.INTERNET" && exit 1
