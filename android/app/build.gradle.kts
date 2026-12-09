@@ -11,8 +11,8 @@ android {
         applicationId = "com.gradlex.vocab"
         minSdk = 24
         targetSdk = 34
-        versionCode = 4
-        versionName = "3.1.0"
+        versionCode = 5
+        versionName = "3.2.0"
     }
 
     signingConfigs {

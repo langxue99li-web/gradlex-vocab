@@ -291,6 +291,21 @@ sandbox.speechSynthesis.getVoices = () => [{ name: 'Remote', lang: 'en-US', loca
 ok('拒绝远程语音', !sayFn('hello') && spoken.length === 0);
 ok('CSP 禁止脚本联网', html.includes("connect-src 'none'") && html.includes("script-src 'sha256-") && !html.includes('dict.youdao.com'));
 
+console.log('\n=== 16. 例句填空和自定义词表 ===');
+ok('例句只挖空整词', App.sentencePrompt({w:'he', sent:[['She said he can help.', '']]}) === 'She said ________ can help.');
+const imported = vm.runInContext(String.raw`readCustom("  ABANDON  \nnewword\t<script>bad</script>\nnewword\t本地释义\n123bad\nunknownword", [])`, ctx);
+ok('导入验证词形、释义、去重', imported.entries.length === 2 && imported.skipped === 2 && imported.entries[1][1] === '本地释义');
+els.get('customText').value = 'abandon\nnewword\t<span>测试</span>';
+els.get('customAdd').onsubmit({preventDefault() {}});
+App.quizScope = 'custom';
+ok('自定义词供学习和测验使用', App.quizPool().length === 2 && App.quizPool()[1].pos[0][1] === '<span>测试</span>');
+App.openDetail('newword');
+ok('自定义释义按文本显示', els.get('detailBody').innerHTML.includes('&lt;span&gt;') && !els.get('detailBody').innerHTML.includes('<span>测试</span>'));
+App.quizScope = 'current';
+App.quizMode = 'cloze';
+App.startQuiz();
+ok('例句填空显示空格后可输入', App.quizList.length > 0 && els.get('qWord').textContent.includes('________') && !els.get('qAnswer').disabled);
+
 console.log('\n----------------------------');
 console.log('PASS ' + pass + ' / FAIL ' + fail);
 process.exit(fail ? 1 : 0);

@@ -12,9 +12,8 @@
    ======================================================================= */
 
 var DATA = window.__WORDS__ || { words: [] };
-var WORDS = DATA.words || [];
-var BY_KEY = new Map();
-for (var _i = 0; _i < WORDS.length; _i++) BY_KEY.set(WORDS[_i].w, WORDS[_i]);
+var WORDS = (DATA.words || []).slice();
+var BY_KEY = new Map(WORDS.map(function (word) { return [word.w, word]; }));
 
 var SPK = '<svg viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9H4z"/><path d="M16.5 8.5a5 5 0 0 1 0 7" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>';
 
@@ -37,6 +36,45 @@ function shortMean(w) {
 }
 
 /* ---------------- 存储 ---------------- */
+var CUSTOM_POOL = '自定义 Unit 1';
+function normalizeWord(value) {
+  return String(value || '').trim().toLowerCase().replace(/’/g, "'").replace(/\s+/g, ' ');
+}
+function customEntry(word, meaning) {
+  return { w: word, sec: '自定义', unit: 1, pos: [['', meaning]] };
+}
+function readCustom(input, previous) {
+  var records = new Map(previous);
+  var skipped = 0;
+  input.split(/\r?\n/).forEach(function (line) {
+    if (!line.trim()) return;
+    var fields = line.split('\t');
+    var key = normalizeWord(fields[0]);
+    var meaning = fields.slice(1).join(' ').trim();
+    if (!safeWord(key) || /^(constructor|prototype)$/.test(key) || meaning.length > 300 ||
+        (!BY_KEY.has(key) && !meaning) ||
+        (records.size >= 500 && !records.has(key))) { skipped++; return; }
+    records.set(key, meaning || records.get(key) || '');
+  });
+  return { entries: Array.from(records.entries()), skipped: skipped };
+}
+function rebuildCustom() {
+  WORDS = (DATA.words || []).slice();
+  BY_KEY = new Map(WORDS.map(function (word) { return [word.w, word]; }));
+  var selected = [];
+  DB.custom.forEach(function (entry) {
+    var word = BY_KEY.get(entry[0]);
+    if (!word && entry[1]) {
+      word = customEntry(entry[0], entry[1]);
+      WORDS.push(word);
+      BY_KEY.set(word.w, word);
+    }
+    if (word) selected.push(word);
+  });
+  if (selected.length) LIBS[CUSTOM_POOL] = selected;
+  else delete LIBS[CUSTOM_POOL];
+}
+
 var KEY = 'hongbaoshu.v2';
 function clampInt(v, lo, hi, dflt) {
   v = parseInt(v, 10);
@@ -44,18 +82,31 @@ function clampInt(v, lo, hi, dflt) {
   return Math.min(hi, Math.max(lo, v));
 }
 var DB = (function () {
-  var base = { srs: {}, limit: 30, lib: 'all', daily: { date: '', n: 0 }, streak: { last: '', days: 0 }, favorites: [], examFont: false };
+  var base = { srs: Object.create(null), limit: 30, lib: 'all', daily: { date: '', n: 0 }, streak: { last: '', days: 0 }, favorites: [], examFont: false, custom: [] };
   try {
     var raw = localStorage.getItem(KEY);
     if (raw) {
       var o = JSON.parse(raw);
       if (o && typeof o === 'object') {
-        base.srs = (o.srs && typeof o.srs === 'object') ? o.srs : {};
+        if (o.srs && typeof o.srs === 'object') Object.keys(o.srs).forEach(function (key) {
+          var state = o.srs[key];
+          if (state && typeof state === 'object') base.srs[key] = state;
+        });
         base.limit = clampInt(o.limit, 5, 150, 30);
         base.lib = (typeof o.lib === 'string' && o.lib) ? o.lib : 'all';
         base.daily = (o.daily && typeof o.daily === 'object') ? o.daily : base.daily;
         base.streak = (o.streak && typeof o.streak === 'object') ? o.streak : base.streak;
-        if (Array.isArray(o.favorites)) base.favorites = o.favorites.filter(function (word) { return BY_KEY.has(word); });
+        var saved = Array.isArray(o.custom) ? o.custom.slice(0, 500) : [];
+        var known = new Set();
+        base.custom = saved.filter(function (entry) {
+          if (!Array.isArray(entry) || !safeWord(entry[0]) || typeof entry[1] !== 'string' ||
+              entry[1].length > 300 || known.has(entry[0])) return false;
+          known.add(entry[0]);
+          return BY_KEY.has(entry[0]) || Boolean(entry[1]);
+        });
+        if (Array.isArray(o.favorites)) base.favorites = o.favorites.filter(function (word) {
+          return BY_KEY.has(word) || known.has(word);
+        });
         base.examFont = o.examFont === true;
       }
     }
@@ -146,6 +197,7 @@ var LIBS = {};
     LIBS[k].push(w);
   }
 })();
+rebuildCustom();
 
 /* ---------------- 主应用 ---------------- */
 var App = {
@@ -162,7 +214,6 @@ var App = {
     App.booted = true;
 
     try {
-      $('totalWords').textContent = String(WORDS.length);
       $('limitRange').value = String(DB.limit);
       $('limitLabel').textContent = String(DB.limit);
 
@@ -203,6 +254,18 @@ var App = {
       $('qPrint').onclick = App.printWorksheet;
       $('btnFavorites').onclick = function () { App.openWordList('收藏', DB.favorites.map(function (w) { return BY_KEY.get(w); })); };
       $('btnMistakes').onclick = function () { App.openWordList('错词', App.mistakeWords(WORDS)); };
+      $('customAdd').onsubmit = function (event) {
+        event.preventDefault();
+        var result = readCustom($('customText').value.slice(0, 50000), DB.custom);
+        var difference = result.entries.length - DB.custom.length;
+        DB.custom = result.entries;
+        rebuildCustom();
+        saveDB();
+        App.browseBuilt = false;
+        App.renderBrowse();
+        $('customStatus').textContent = '新增 ' + difference + ' 词，自定义词表共 ' + DB.custom.length +
+          ' 词' + (result.skipped ? '，' + result.skipped + ' 行未导入' : '');
+      };
 
       $('ttsOffline').onclick = function () {
         if (!say(App.card ? App.card.w.w : 'hello')) App.toast('请先在系统中安装英语离线语音');
@@ -258,6 +321,7 @@ var App = {
   pool: function () { return (DB.lib === 'all') ? WORDS : (LIBS[DB.lib] || WORDS); },
 
   renderHome: function () {
+    $('totalWords').textContent = String(WORDS.length);
     var learned = 0, mastered = 0, due = 0;
     for (var i = 0; i < WORDS.length; i++) {
       if (isLearned(WORDS[i])) learned++;
@@ -277,6 +341,8 @@ var App = {
     var left = Math.max(0, DB.limit - (DB.daily.n || 0));
     $('subNew').textContent = '可学 ' + Math.min(left, fresh) + ' 词';
     $('curLib').textContent = DB.lib === 'all' ? '全部单元' : DB.lib;
+    show('resetLibrary', DB.lib !== 'all');
+    $('resetLibrary').onclick = function () { DB.lib = 'all'; saveDB(); App.renderHome(); };
     var pct = p.length ? (pl / p.length * 100) : 0;
     $('planBar').style.width = pct.toFixed(1) + '%';
     $('planText').textContent = '当前词库已学 ' + pl + ' / ' + p.length + '（' + pct.toFixed(0) + '%）';
@@ -589,17 +655,32 @@ var App = {
     if (App.quizScope === 'mistakes') return App.mistakeWords(WORDS);
     if (App.quizScope === 'favorites') return DB.favorites.map(function (word) { return BY_KEY.get(word); });
     if (App.quizScope === 'learned') return App.pool().filter(isLearned);
+    if (App.quizScope === 'due') return App.pool().filter(isDue);
+    if (App.quizScope === 'custom') return LIBS[CUSTOM_POOL] || [];
     return App.pool();
   },
 
+  sentencePrompt: function (word) {
+    var pattern = word.w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    var expression = new RegExp("(^|[^a-z'])" + pattern + "(?![a-z'])", 'gi');
+    var examples = word.sent || [];
+    for (var i = 0; i < examples.length; i++) {
+      var sentence = examples[i][0];
+      var masked = sentence.replace(expression, '$1________');
+      if (masked !== sentence) return masked;
+    }
+    return '';
+  },
+
   printWorksheet: function () {
-    var words = App.quizPool().slice(0, 30);
+    var cloze = App.quizMode === 'cloze';
+    var words = App.quizPool().filter(function (w) { return !cloze || App.sentencePrompt(w); }).slice(0, 30);
     if (!words.length) { App.toast('当前范围没有词条'); return; }
     var questions = words.map(function (w) {
-      return '<li>' + esc(shortMean(w)) + '　' + esc(w.w.charAt(0)) + '________</li>';
+      return '<li>' + (cloze ? esc(App.sentencePrompt(w)) : esc(shortMean(w)) + '　' + esc(w.w.charAt(0)) + '________') + '</li>';
     }).join('');
     var answers = words.map(function (w) { return '<li>' + esc(w.w) + '</li>'; }).join('');
-    $('worksheet').innerHTML = '<h1>研词阶 · 首字母词汇练习</h1><ol>' + questions +
+    $('worksheet').innerHTML = '<h1>研词阶 · ' + (cloze ? '例句填空' : '首字母词汇练习') + '</h1><ol>' + questions +
       '</ol><h2>参考答案</h2><ol>' + answers + '</ol>';
     window.print();
   },
@@ -607,7 +688,7 @@ var App = {
   checkSpelling: function () {
     var w = App.quizList[App.quizIdx];
     if (!w || $('qAnswer').disabled) return;
-    var answer = $('qAnswer').value.trim().toLowerCase().replace(/\s+/g, ' ');
+    var answer = normalizeWord($('qAnswer').value);
     if (!answer) return;
     var correct = answer === w.w.toLowerCase();
     $('qAnswer').disabled = true;
@@ -619,8 +700,9 @@ var App = {
   },
 
   startQuiz: function () {
-    var p = App.quizPool().slice();
-    for (var i = p.length - 1; i > 0; i--) {
+    var isCloze = App.quizMode === 'cloze';
+    var p = App.quizPool().filter(function (w) { return !isCloze || App.sentencePrompt(w); });
+    for (var i = App.quizScope === 'mistakes' ? 0 : p.length - 1; i > 0; i--) {
       var j = Math.floor(Math.random() * (i + 1));
       var t = p[i]; p[i] = p[j]; p[j] = t;
     }
@@ -632,12 +714,13 @@ var App = {
 
   renderQuiz: function () {
     var w = App.quizList[App.quizIdx];
-    var typing = App.quizMode === 'spell' || App.quizMode === 'dictation';
+    var cloze = App.quizMode === 'cloze';
+    var typing = cloze || App.quizMode === 'spell' || App.quizMode === 'dictation';
     show('qSpell', Boolean(w && typing));
     show('qReplay', Boolean(w && App.quizMode === 'dictation'));
     $('btnQuizNext').textContent = w ? '下一题' : '重新开始';
     if (!w) {
-      $('qWord').textContent = App.quizList.length ? '测验完成' : '当前范围暂无词条';
+      $('qWord').textContent = App.quizList.length ? '测验完成' : cloze ? '当前范围暂无可填空的例句' : '当前范围暂无词条';
       $('qHint').textContent = '';
       $('qPhon').innerHTML = '';
       $('qOpts').innerHTML = '';
@@ -648,12 +731,12 @@ var App = {
     }
     $('qUnit').textContent = w.sec + ' U' + w.unit;
     $('qCount').textContent = (App.quizIdx + 1) + ' / ' + App.quizList.length;
-    $('qWord').textContent = typing ? (App.quizMode === 'spell' ? shortMean(w) : '听写练习') : w.w;
+    $('qWord').textContent = cloze ? App.sentencePrompt(w) : typing ? (App.quizMode === 'spell' ? shortMean(w) : '听写练习') : w.w;
     $('qPhon').innerHTML = typing ? '' : App.phonHTML(w);
-    $('qHint').textContent = typing ? '输入英文拼写' : '选择正确的释义';
+    $('qHint').textContent = cloze ? '根据例句和释义填入单词 · ' + shortMean(w) : typing ? '输入英文拼写' : '选择正确的释义';
     $('qRes').textContent = '';
     $('qOpts').setAttribute('data-done', '0');
-    if (App.quizMode !== 'spell') say(w.w);
+    if (!typing || App.quizMode === 'dictation') say(w.w);
     if (typing) {
       $('qOpts').innerHTML = '';
       $('qAnswer').value = '';
@@ -697,20 +780,24 @@ var App = {
       else { App.quizScore.wrong++; schedule(w.w, 0); }
       $('qRes').textContent = ok ? '✓ 正确' : '✗ 答错了';
       $('qRes').style.color = ok ? 'var(--ok)' : 'var(--brand)';
-      setTimeout(function () { App.quizIdx++; App.renderQuiz(); }, ok ? 520 : 1200);
+      var current = App.quizList;
+      var question = App.quizIdx;
+      setTimeout(function () {
+        if (App.view === 'quiz' && App.quizList === current && App.quizIdx === question) { App.quizIdx++; App.renderQuiz(); }
+      }, ok ? 520 : 1200);
     };
   },
 
   /* ---------- 词库 ---------- */
   renderBrowse: function () {
     if (App.browseBuilt) return;
-    var order = { '必考词': 0, '基础词': 1, '超纲词': 2 };
+    var order = { '考研词汇': 0, '常用补充': 1, '必考词': 0, '基础词': 1, '超纲词': 2, '自定义': 3 };
     var keys = Object.keys(LIBS).sort(function (a, b) {
       var sa = a.split(' ')[0], sb = b.split(' ')[0];
       if (order[sa] !== order[sb]) return (order[sa] || 0) - (order[sb] || 0);
       return parseInt(a.split(' ')[2], 10) - parseInt(b.split(' ')[2], 10);
     });
-    var secs = [...new Set(keys.map(function (key) { return key.split(' Unit ')[0]; }))], h = '';
+    var secs = Array.from(new Set(keys.map(function (key) { return key.split(' Unit ')[0]; }))), h = '';
     for (var i = 0; i < secs.length; i++) {
       var sec = secs[i];
       var sub = [];
@@ -747,6 +834,7 @@ var App = {
     App.browseBuilt = false;
     var h = '';
     h += '<div class="card"><button class="back" id="backFromUnit">‹ 返回词库</button>';
+    h += '<button class="tag hide" id="customStudy">学习自定义词表</button>';
     h += '<h2>' + esc(key) + ' <span class="sub">' + arr.length + ' 词</span></h2><div class="list">';
     if (!arr.length) h += '<p class="sub">暂无词条</p>';
     for (var i = 0; i < arr.length; i++) {
@@ -761,6 +849,12 @@ var App = {
     show('searchResult', false);
     $('searchBox').value = '';
     $('backFromUnit').onclick = function () { App.go('browse'); };
+    show('customStudy', key === CUSTOM_POOL && arr.length > 0);
+    if (key === CUSTOM_POOL && arr.length) $('customStudy').onclick = function () {
+      DB.lib = CUSTOM_POOL;
+      saveDB();
+      App.startStudy('new');
+    };
     App.bindDetail($('browseBody'));
     window.scrollTo(0, 0);
   },
@@ -844,6 +938,11 @@ var App = {
       for (var p = 0; p < w.phr.length; p++) h += '<div class="phr-line"><b>' + esc(w.phr[p][0]) + '</b> ' + esc(w.phr[p][1]) + '</div>';
       h += '</div></div>';
     }
+    ['family', 'opposites'].forEach(function (field) {
+      if (!w[field] || !w[field].length) return;
+      h += '<div class="field"><div class="k">' + (field === 'family' ? '词族 · 派生词' : '反义词') + '</div><div class="tags">' +
+        w[field].map(function (word) { return '<button class="tag" data-detail="' + esc(word) + '">' + esc(word) + '</button>'; }).join('') + '</div></div>';
+    });
     if (w.form && w.form.length) {
       h += '<div class="field"><div class="k">词形变化</div><div class="v">';
       for (var f = 0; f < w.form.length; f++) h += '<div>' + esc(w.form[f][0]) + '：' + esc(w.form[f][1]) + '</div>';
@@ -870,6 +969,7 @@ var App = {
       h += '</div></div>';
     }
     $('detailBody').innerHTML = h;
+    App.bindDetail($('detailBody'));
     $('backFromDetail').onclick = function () { App.go('browse'); };
     $('toggleFavorite').onclick = function () {
       var i = DB.favorites.indexOf(w.w);

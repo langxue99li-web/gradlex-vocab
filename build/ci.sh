@@ -24,5 +24,5 @@ if [[ "$permissions" == *android.permission.INTERNET* ]]; then
   exit 1
 fi
 
-python3 -m zipfile -c out/gradlex-desktop.zip out/gradlex-desktop.html data/ECDICT-LICENSE.txt
+python3 -m zipfile -c out/gradlex-desktop.zip out/gradlex-desktop.html data/ECDICT-LICENSE.txt data/WORDNET-LICENSE.txt
 ( cd out && sha256sum gradlex-vocab.apk gradlex-desktop.zip > SHA256SUMS.txt )

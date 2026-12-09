@@ -63,10 +63,14 @@ def main() -> int:
               for code in (data_script, appjs)]
     script_policy = "script-src " + " ".join("'sha256-" + h + "'" for h in hashes)
     out = shell.replace("__CSP__", CSP_COMMON + "; " + script_policy)
-    license_path = os.path.join(os.path.dirname(args.data), "ECDICT-LICENSE.txt")
-    if os.path.isfile(license_path):
-        with open(license_path, encoding="utf-8") as notice:
-            out = "<!DOCTYPE html>\n<!-- ECDICT: https://github.com/skywind3000/ECDICT\n" + notice.read() + "-->\n" + out.split("\n", 1)[1]
+    notices = []
+    for name, label in (("ECDICT-LICENSE.txt", "ECDICT"), ("WORDNET-LICENSE.txt", "Princeton WordNet 3.0")):
+        license_path = os.path.join(ROOT, "data", name)
+        if os.path.isfile(license_path):
+            with open(license_path, encoding="utf-8") as notice:
+                notices.append("<!-- " + label + "\n" + notice.read() + "-->\n")
+    if notices:
+        out = "<!DOCTYPE html>\n" + "".join(notices) + out.split("\n", 1)[1]
     out = out.replace("/*__DATA__*/", data_script).replace("/*__APP__*/", appjs)
 
     os.makedirs(os.path.dirname(os.path.abspath(args.out)), exist_ok=True)
